@@ -27,6 +27,7 @@ weights/
 data/
 logs/
 tmp/
+.hf_release/
 *.log
 *.tmp
 build/
