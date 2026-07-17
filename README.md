@@ -1,199 +1,268 @@
-# MERCon 2026 Irradiance Baseline Benchmark
+<div align="center">
 
-[![License: TBD](https://img.shields.io/badge/license-TBD-lightgrey.svg)](#)
-[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
-[![PyTorch](https://img.shields.io/badge/PyTorch-2.x-ee4c2c.svg)](https://pytorch.org/)
+# A Controlled Visual-Backbone Benchmark
 
-Unified PyTorch benchmark code for a double-blind **MERCon 2026** submission on multi-modal solar irradiance forecasting.
+### Multimodal Short-Term Solar Irradiance Forecasting
 
-The current repository state implements a strict baseline:
-- visual backbone -> 4-stage features -> GAP/project -> `1024`-D visual vector
-- temporal history -> `40 x 7` sequence -> `1`-layer `LSTM(128)`
-- fusion -> concatenation -> `LayerNorm -> Linear -> GELU -> Dropout(0.3) -> Linear`
-- target -> single `10`-minute clear-sky index forecast
+*A fixed forecasting scaffold for comparing CNN, Transformer, and visual state-space encoders.*
 
-> Paper / abstract placeholder: `TBD`
+[![Accepted at MERCon 2026](https://img.shields.io/badge/Accepted-MERCon%202026-c96b20)](https://mercon.uom.lk/)
+[![Project Page](https://img.shields.io/badge/Project-Website-0f7890)](https://oshadha345.github.io/irradiance_benchmark/)
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776ab?logo=python&logoColor=white)](https://www.python.org/)
+[![PyTorch 2.x](https://img.shields.io/badge/PyTorch-2.x-ee4c2c?logo=pytorch&logoColor=white)](https://pytorch.org/)
+[![Weights](https://img.shields.io/badge/Weights-Hugging%20Face%20soon-f2c94c?logo=huggingface&logoColor=black)](#model-weights)
+
+**[Project page](https://oshadha345.github.io/irradiance_benchmark/)** · **arXiv coming soon** · **Hugging Face coming soon**
+
+Oshadha Samarakoon · Dushan Herath · Ishara Ranmandala · Dilshara Herath<br>
+Roshan Godaliyadda · Parakrama Ekanayake · Vijitha Herath
+
+University of Peradeniya · Multidisciplinary AI Research Centre (MARC)
+
+</div>
+
+---
+
+## Overview
+
+Sky-image forecasting papers often change the image encoder, temporal model, fusion block, target, and training recipe at the same time. This repository takes a narrower approach: **keep the multimodal forecasting pipeline fixed and vary only the visual backbone family and scale**.
+
+The benchmark evaluates ConvNeXt, Swin Transformer, VMamba, Spatial Mamba, and MambaVision under one controlled protocol for **10-minute-ahead global horizontal irradiance (GHI) forecasting** on Folsom and NREL.
+
+### Highlights
+
+- **Controlled comparison:** identical preprocessing, temporal context, fusion, regression head, optimization, seed, and chronological split policy.
+- **Broad encoder coverage:** 18 CNN, Transformer, and visual state-space configurations.
+- **Physical evaluation:** clear-sky-index predictions are transformed back to GHI and evaluated in W/m².
+- **Operational baselines:** every result is compared with smart persistence and a temporal-only diagnostic.
+- **Efficiency and interpretation:** parameters, FLOPs, FPS, and effective receptive field visualizations are reported together.
+
+<div align="center">
+  <img src="figures/paper/architecture.png" alt="Shared multimodal solar irradiance forecasting architecture" width="100%">
+  <br>
+  <sub>Only the four-stage visual backbone family and scale change between experiments.</sub>
+</div>
+
+---
 
 ## Benchmark Contract
 
-- All backbones expose the same flat visual descriptor shape: `(B, 1024)`.
-- The temporal branch is fixed to a `40`-step, `7`-channel input window.
-- Training should be launched through `bash scripts/train_exclusive.sh ...` so GPU `1` is used by one benchmark job at a time.
-- `train.py` probes the active GPU, picks the fastest safe batch size from a conservative candidate set, and prints the final batch count.
-- The `--batch-size` flag on `scripts/postprocess.py` is only for the efficiency/FPS benchmark.
-  Its default is `4`.
-- Evaluation is single-horizon only:
-  - `RMSE`
-  - `nRMSE`
-  - `MAE`
-  - `MBE`
-  - `R2`
-  - `FS`
+| Axis | Fixed setting |
+|---|---|
+| Input processing | 224 × 224 resize, circular sky-dome mask, ImageNet normalization |
+| Forecast target | 10-minute-ahead clear-sky index, transformed back to physical GHI units |
+| Weather context | 40 timesteps × 7 channels |
+| Visual interface | Four stages, 256-D projection per stage, 1024-D visual descriptor |
+| Temporal pathway | Single-layer LSTM, 128-D descriptor |
+| Fusion and head | Concatenation, LayerNorm, 256-unit GELU, dropout 0.3, linear output |
+| Optimization | Huber loss, AdamW, batch size 32, 8 epochs, seed 42, cosine schedule |
+| Evaluation | Chronological splits, RMSE, nRMSE, MAE, MBE, R², FS, parameters, FLOPs, FPS, ERF |
+| Varied factor | Visual backbone family and scale only |
 
-## Chronological Splits
+The evaluated visual configurations are ConvNeXt T/S/B/L, Swin T/S/B, VMamba T/S/B, Spatial Mamba T/S/B, and MambaVision T/T2/S/B/L.
 
-- `Folsom`
-  - training/validation years: `2014-2015`
-  - test year: `2016`
-- `NREL`
-  - training/validation years: `2018-2019`
-  - test year: `2020`
+## Headline Results
 
-The NREL split is `2018-2020` rather than `2017-2019` because the enforced `40`-step history window and image-availability filter make `2018` the first valid benchmark year block in the current data path. Train/test boundaries remain chronological, and normalization statistics are recomputed from train/validation years only.
+Lower RMSE is better. Forecast skill (FS) is measured relative to clear-sky-index smart persistence.
 
-## Directory Tree
+### Folsom strict split
 
-```text
-irradiance_benchmark/
-├── configs/
-│   ├── folsom_*.yaml
-│   └── nrel_*.yaml
-├── datasets/
-│   ├── __init__.py
-│   ├── folsom_loader.py
-│   └── nrel_loader.py
-├── docs/
-│   └── EXPERIMENT_PLAN.md
-├── models/
-│   ├── backbones/
-│   │   ├── mambavision/
-│   │   ├── spatial_mamba/
-│   │   └── vmamba/
-│   ├── fusion.py
-│   ├── model.py
-│   └── wrappers.py
-├── scripts/
-│   ├── postprocess.py
-│   └── train.py
-├── utils/
-│   ├── metrics.py
-│   ├── pipeline.py
-│   ├── runtime.py
-│   └── visualize_erf.py
-├── evaluate.py
-├── evaluate_efficiency.py
-├── requirements.txt
-├── setup.sh
-└── train.py
-```
+| Model | RMSE (W/m²) | FS (%) | Interpretation |
+|---|---:|---:|---|
+| Smart persistence | 81.37 | 0.00 | Operational reference |
+| Temporal-only | 69.51 | 14.57 | Weather-history diagnostic |
+| **VMamba Small** | **65.39** | **19.64** | Best visual RMSE |
+| Swin Base | 65.50 | 19.50 | Closely matched runner-up |
+| Spatial Mamba Small | 65.99 | 18.89 | Third visual model |
 
-## Setup
+### NREL strict low-data split
 
-Run from the repo root:
+| Model | RMSE (W/m²) | FS (%) | Interpretation |
+|---|---:|---:|---|
+| **Smart persistence** | **17.48** | **0.00** | Best overall |
+| Temporal-only | 21.33 | −22.00 | Best learned diagnostic |
+| Swin Tiny | 23.76 | −35.94 | Best visual model |
+| ConvNeXt Tiny | 27.09 | −54.96 | Second visual model |
+| MambaVision Large | 28.91 | −65.35 | Third visual model |
+
+> NREL contains only 313 matched strict-test samples. It is reported as a low-data stress test, not as a statistically resolved site-level backbone ranking. See the [project page](https://oshadha345.github.io/irradiance_benchmark/#results) for the complete interactive result table and accuracy-throughput plot.
+
+---
+
+## Effective Receptive Fields
+
+The ERF overlays use the same forecasting head and expose how representative encoders distribute sensitivity over the sky dome.
+
+<table>
+  <tr>
+    <td align="center"><img src="figures/paper/erf/convnext_tiny.png" alt="ConvNeXt Tiny ERF" width="100%"><br><b>ConvNeXt Tiny</b></td>
+    <td align="center"><img src="figures/paper/erf/swin_base.png" alt="Swin Base ERF" width="100%"><br><b>Swin Base</b></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="figures/paper/erf/vmamba_small.png" alt="VMamba Small ERF" width="100%"><br><b>VMamba Small</b></td>
+    <td align="center"><img src="figures/paper/erf/mambavision_t2.png" alt="MambaVision T2 ERF" width="100%"><br><b>MambaVision T2</b></td>
+  </tr>
+</table>
+
+## Data Splits
+
+Splits are chronological. Samples are retained only when the image, complete weather history, and future target are all available.
+
+| Dataset | Train | Validation | Test | Test year | History represented by 40 steps |
+|---|---:|---:|---:|---:|---|
+| Folsom | 385,115 | 47,598 | 224,022 | 2016 | Approximately 39 minutes |
+| NREL | 580 | 64 | 313 | 2020 | Approximately 6.5 hours |
+
+Dataset files are not distributed in this repository. Update the dataset roots in the YAML configurations for your environment.
+
+---
+
+## Quick Start
+
+### 1. Clone and create an environment
 
 ```bash
-cd /storage2/CV_Irradiance/Mercon_Mamba/irradiance_benchmark
+git clone https://github.com/Oshadha345/irradiance_benchmark.git
+cd irradiance_benchmark
 
+conda create -n irradiance_benchmark python=3.10 -y
+conda activate irradiance_benchmark
+python -m pip install -r requirements.txt
+```
+
+Install a CUDA-enabled PyTorch build that matches the CUDA toolkit available on your machine before building Spatial Mamba kernels.
+
+### 2. Fetch backbone sources and initialization weights
+
+```bash
 export PYTHONNOUSERSITE=1
-export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
-export PYTHON_BIN=/userhomes/shehan15/miniconda3/envs/solarmamba_train_1/bin/python
-
-PYTHONNOUSERSITE=1 \
-PYTHON_BIN="${PYTHON_BIN}" \
-SKIP_PYTHON_DEPS=1 \
+export PYTHON_BIN="$(which python)"
 bash setup.sh
 ```
 
-`setup.sh` will:
-- refresh vendored backbone source files under `models/backbones/`
-- rebuild Spatial-Mamba kernels when needed
-- download local checkpoints for VMamba, MambaVision, Spatial-Mamba, and Swin
-- leave ConvNeXt on the normal `timm` pretrained path
-
-## Roadmap Orchestrator
-
-Run the full benchmark queue one experiment at a time on GPU `1` with adaptive time-budget control:
+To prepare the other backbones without compiling Spatial Mamba custom kernels:
 
 ```bash
-PYTHON_BIN="${PYTHON_BIN}" \
-python scripts/orchestrate_roadmap.py \
-  --roadmap docs/EXPERIMENT_PLAN.md \
-  --gpu-index 1 \
-  --budget-hours 72
+SKIP_SPATIAL_MAMBA_BUILD=1 bash setup.sh
 ```
 
-The orchestrator will:
-- serialize all train/postprocess work onto one GPU
-- probe the fastest safe batch size for each candidate configuration
-- shrink the training window to intermediate chronological cutoffs when a full epoch is too slow
-- cap epochs from the remaining wall-clock budget and stop early on convergence
-- reuse complete runs or training-only runs already present under `results/`
-- write resumable state plus summary CSV/plots under `results/orchestrator/`
+Swin and ConvNeXt are instantiated through `timm`. VMamba, MambaVision, and Spatial Mamba use their official model definitions under `models/backbones/`.
 
-## Train And Postprocess
+### 3. Train one strict-protocol experiment
 
-The full ordered roadmap is in [docs/EXPERIMENT_PLAN.md](docs/EXPERIMENT_PLAN.md).
-
-Set the ERF images once per shell:
+The exclusive launcher serializes work on the selected GPU and applies the camera-ready `strict_v1` overrides.
 
 ```bash
-export FOLSOM_ERF_IMAGE="/storage2/CV_Irradiance/datasets/1_Folsom/2014/04/04/20140404_010659.jpg"
-export NREL_ERF_IMAGE="/storage2/CV_Irradiance/datasets/4_NREL/2019_09_07/images/UTC-7_2019_09_07-09_50_22_530200.jpg"
-```
+export PYTHONNOUSERSITE=1
+export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+export PYTHON_BIN="$(which python)"
 
-Example Folsom run:
-
-```bash
 GPU_INDEX=1 PYTHON_BIN="${PYTHON_BIN}" bash scripts/train_exclusive.sh \
-  --config configs/folsom_convnext_tiny.yaml \
-  --comment "folsom_convnext_tiny_baseline"
+  --config configs/folsom_vmamba_small.yaml \
+  --comment "folsom_vmamba_small_release"
+```
 
-RUN_DIR=$(ls -td results/folsom/convnext_tiny_tiny_folsom_convnext_tiny_baseline_* | head -1)
+### 4. Evaluate, benchmark efficiency, and generate ERF
+
+```bash
+export FOLSOM_ERF_IMAGE="/absolute/path/to/a/folsom/sky_frame.jpg"
+export RUN_DIR="results/folsom/<completed_vmamba_small_run>"
 
 "${PYTHON_BIN}" scripts/postprocess.py \
-  --config configs/folsom_convnext_tiny.yaml \
+  --config configs/folsom_vmamba_small.yaml \
   --run-dir "${RUN_DIR}" \
   --input-image "${FOLSOM_ERF_IMAGE}"
 ```
 
-`scripts/postprocess.py` runs:
-- checkpoint evaluation on the test split
-- efficiency measurement
-- ERF generation
+`postprocess.py` performs test evaluation, parameter/FLOP/FPS measurement, and ERF generation. The efficiency protocol uses batch size 4, 10 warm-up iterations, and 50 timed iterations.
 
-## Outputs
+### 5. Run the complete roadmap
 
-Each run creates:
-
-```text
-results/[dataset]/[model_slug]_[comment]_[timestamp]/
+```bash
+PYTHON_BIN="${PYTHON_BIN}" python scripts/orchestrate_roadmap.py \
+  --roadmap docs/EXPERIMENT_PLAN.md \
+  --gpu-index 1
 ```
 
-Typical contents:
+The detailed experiment order and centralized logger are maintained in [`docs/EXPERIMENT_PLAN.md`](docs/EXPERIMENT_PLAN.md).
+
+---
+
+## Repository Layout
 
 ```text
-results/folsom/convnext_tiny_tiny_folsom_convnext_tiny_baseline_20260413_120000/
+irradiance_benchmark/
+├── configs/                 # Folsom and NREL experiment configurations
+├── datasets/                # Chronological dataset loaders
+├── docs/                    # Experiment roadmap and commands
+├── figures/paper/           # Camera-ready architecture and ERF figures
+├── models/
+│   ├── backbones/           # Official Mamba-family definitions
+│   ├── fusion.py            # Concatenation fusion and regression head
+│   ├── model.py             # Unified multimodal model
+│   └── wrappers.py          # Timm and Mamba encoder adapters
+├── scripts/
+│   ├── orchestrate_roadmap.py
+│   ├── postprocess.py
+│   └── train_exclusive.sh
+├── utils/                   # Metrics, runtime, pipeline, and ERF utilities
+├── setup.sh
+└── train.py
+```
+
+## Result Artifacts
+
+Each strict run is written under:
+
+```text
+results/<dataset>/<model>_<comment>_strict_v1/
 ├── best.ckpt
-├── best_val_metrics.json
-├── config.json
-├── config.yaml
-├── efficiency_report.json
-├── erf_overlay.png
-├── history.json
 ├── last.ckpt
-└── test_metrics.json
+├── config.yaml
+├── best_val_metrics.json
+├── test_metrics.json
+├── efficiency_report.json
+└── erf_overlay.png
 ```
 
-## Centralized Log
+The `results/`, `weights/`, dataset files, caches, and local environments are intentionally excluded by `.gitignore`.
 
-The experiment checklist and centralized result table live in [docs/EXPERIMENT_PLAN.md](docs/EXPERIMENT_PLAN.md#centralized-result-logger).
+## Model Weights
 
-## BibTeX
+Trained camera-ready checkpoints will be released on Hugging Face. The final repository link and checkpoint manifest will be added here after publication.
+
+The files downloaded by `setup.sh` are upstream ImageNet initialization weights and are not the trained MERCon checkpoints.
+
+## Citation
+
+Proceedings metadata, DOI, and arXiv identifiers will be added when available.
 
 ```bibtex
-@misc{mercon2026_irradiance_baseline_benchmark,
-  title   = {MERCon 2026 Irradiance Baseline Benchmark},
-  author  = {TBD},
-  year    = {2026},
-  note    = {Code release for the MERCon 2026 submission}
+@inproceedings{samarakoon2026controlled,
+  title     = {A Controlled Visual-Backbone Benchmark for Multimodal
+               Short-Term Solar Irradiance Forecasting},
+  author    = {Samarakoon, Oshadha and Herath, Dushan and Ranmandala, Ishara
+               and Herath, Dilshara and Godaliyadda, Roshan
+               and Ekanayake, Parakrama and Herath, Vijitha},
+  booktitle = {Proceedings of the 12th International Multidisciplinary
+               Engineering Research Conference (MERCon)},
+  year      = {2026}
 }
 ```
 
 ## Backbone Sources
 
-Official backbone implementations used in this benchmark:
+We thank the authors and maintainers of:
 
-- `MzeroMiko/VMamba`
-- `NVlabs/MambaVision`
-- `EdwardChasel/Spatial-Mamba`
-- `timm` for `ConvNeXt` and `Swin`
+- [VMamba](https://github.com/MzeroMiko/VMamba)
+- [MambaVision](https://github.com/NVlabs/MambaVision)
+- [Spatial-Mamba](https://github.com/EdwardChasel/Spatial-Mamba)
+- [timm](https://github.com/huggingface/pytorch-image-models) for ConvNeXt and Swin
+
+---
+
+<div align="center">
+
+**[Explore the paper website](https://oshadha345.github.io/irradiance_benchmark/)**
+
+</div>
