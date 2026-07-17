@@ -56,11 +56,19 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--results-root", type=Path, default=PROJECT_ROOT / "results")
     parser.add_argument("--output", type=Path, default=PROJECT_ROOT / ".hf_release" / "irradiance-benchmark")
-    parser.add_argument("--repo-id", default="YOUR_HF_USERNAME/irradiance-benchmark")
+    parser.add_argument(
+        "--repo-id",
+        default="OoshadhaSam/solar-irradiance-visual-backbone-benchmark",
+    )
     parser.add_argument("--dataset", choices=("all", "folsom", "nrel"), default="all")
     parser.add_argument("--model", action="append", choices=tuple(VISUAL_RUNS) + ("temporal-only",))
     parser.add_argument("--overwrite", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument(
+        "--metadata-only",
+        action="store_true",
+        help="Refresh README and license notice in an existing staged release without converting checkpoints",
+    )
     return parser.parse_args()
 
 
@@ -125,6 +133,13 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def write_release_metadata(output: Path, repo_id: str) -> None:
+    template_dir = Path(__file__).parent
+    template = (template_dir / "MODEL_CARD.md").read_text(encoding="utf-8")
+    (output / "README.md").write_text(template.replace("__REPO_ID__", repo_id), encoding="utf-8")
+    shutil.copy2(template_dir / "CHECKPOINT_LICENSE.md", output / "CHECKPOINT_LICENSE.md")
+
+
 def validate_sources(results_root: Path, datasets: list[str], models: set[str] | None) -> list[tuple[str, str, Path]]:
     selected: list[tuple[str, str, Path]] = []
     errors: list[str] = []
@@ -143,6 +158,19 @@ def validate_sources(results_root: Path, datasets: list[str], models: set[str] |
 
 def main() -> None:
     args = parse_args()
+    output = args.output.resolve()
+    if args.metadata_only:
+        manifest_path = output / "manifest.json"
+        if not manifest_path.is_file():
+            raise FileNotFoundError(f"Existing staged release not found at {output}")
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if manifest.get("repo_id") != args.repo_id:
+            manifest["repo_id"] = args.repo_id
+            manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+        write_release_metadata(output, args.repo_id)
+        print(f"[done] refreshed release metadata at {output}")
+        return
+
     datasets = ["folsom", "nrel"] if args.dataset == "all" else [args.dataset]
     models = set(args.model) if args.model else None
     selected = validate_sources(args.results_root.resolve(), datasets, models)
@@ -153,15 +181,13 @@ def main() -> None:
     if args.dry_run:
         return
 
-    output = args.output.resolve()
     if output.exists():
         if not args.overwrite:
             raise FileExistsError(f"Output exists: {output}. Use --overwrite to replace it.")
         shutil.rmtree(output)
     output.mkdir(parents=True)
 
-    template = (Path(__file__).with_name("MODEL_CARD.md")).read_text(encoding="utf-8")
-    (output / "README.md").write_text(template.replace("__REPO_ID__", args.repo_id), encoding="utf-8")
+    write_release_metadata(output, args.repo_id)
 
     manifest: dict[str, Any] = {
         "format_version": 1,

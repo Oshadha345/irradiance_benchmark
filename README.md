@@ -10,9 +10,10 @@
 [![Project Page](https://img.shields.io/badge/Project-Website-0f7890)](https://oshadha345.github.io/irradiance_benchmark/)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776ab?logo=python&logoColor=white)](https://www.python.org/)
 [![PyTorch 2.x](https://img.shields.io/badge/PyTorch-2.x-ee4c2c?logo=pytorch&logoColor=white)](https://pytorch.org/)
-[![Weights](https://img.shields.io/badge/Weights-Hugging%20Face%20soon-f2c94c?logo=huggingface&logoColor=black)](#model-weights)
+[![Weights](https://img.shields.io/badge/Weights-Hugging%20Face-f2c94c?logo=huggingface&logoColor=black)](https://huggingface.co/OoshadhaSam/solar-irradiance-visual-backbone-benchmark)
+[![Checkpoint License](https://img.shields.io/badge/Weights-CC_BY--NC--SA_4.0-2f855a)](https://creativecommons.org/licenses/by-nc-sa/4.0/)
 
-**[Project page](https://oshadha345.github.io/irradiance_benchmark/)** · **arXiv coming soon** · **Hugging Face coming soon**
+**[Project page](https://oshadha345.github.io/irradiance_benchmark/)** · **arXiv coming soon** · **[Model checkpoints](https://huggingface.co/OoshadhaSam/solar-irradiance-visual-backbone-benchmark)**
 
 Oshadha Samarakoon · Dushan Herath · Ishara Ranmandala · Dilshara Herath<br>
 Roshan Godaliyadda · Parakrama Ekanayake · Vijitha Herath
@@ -229,7 +230,7 @@ The `results/`, `weights/`, dataset files, caches, and local environments are in
 
 ## Model Weights
 
-Trained camera-ready checkpoints will be released on Hugging Face. The final repository link and checkpoint manifest will be added here after publication.
+The 38 camera-ready inference checkpoints, portable configurations, metrics, efficiency reports, and SHA-256 manifest are available in the [Hugging Face model repository](https://huggingface.co/OoshadhaSam/solar-irradiance-visual-backbone-benchmark). Checkpoint artifacts are released under CC BY-NC-SA 4.0; datasets and independently licensed source code are not covered by that checkpoint license.
 
 The files downloaded by `setup.sh` are upstream ImageNet initialization weights and are not the trained MERCon checkpoints.
 

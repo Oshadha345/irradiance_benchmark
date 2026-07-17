@@ -1,4 +1,5 @@
 ---
+license: cc-by-nc-sa-4.0
 library_name: pytorch
 tags:
   - solar-irradiance-forecasting
@@ -16,6 +17,7 @@ Inference-only weights for **A Controlled Visual-Backbone Benchmark for Multimod
 
 - Project page: https://oshadha345.github.io/irradiance_benchmark/
 - Code: https://github.com/Oshadha345/irradiance_benchmark
+- Checkpoints: https://huggingface.co/OoshadhaSam/solar-irradiance-visual-backbone-benchmark
 - Paper: arXiv link pending
 
 ## Repository Contents
@@ -115,6 +117,19 @@ Dataset loaders and preprocessing are maintained in the associated GitHub reposi
 
 These checkpoints support reproduction and analysis of the controlled MERCon 2026 benchmark. They are intended for research on short-term solar irradiance forecasting, visual-backbone comparison, efficiency analysis, and receptive-field interpretation.
 
+Permitted use is limited to non-commercial research and evaluation under the checkpoint license below. Commercial use requires the user to obtain any necessary permissions from the benchmark authors and applicable upstream licensors, including NVIDIA for MambaVision-derived checkpoints.
+
+## Training Data
+
+The release contains no dataset files. Models were trained with chronological, site-specific splits:
+
+| Dataset | Train | Validation | Test | Test period |
+|---|---:|---:|---:|---|
+| Folsom | 385,115 | 47,598 | 224,022 | 2016 |
+| NREL | 580 | 64 | 313 | 2020 |
+
+Users must obtain the datasets independently and comply with their respective access and usage terms. The associated code repository contains the preprocessing and split definitions needed for reproduction.
+
 ## Limitations
 
 - The models were evaluated at one fixed multimodal operating point, not individually tuned to each backbone.
@@ -140,4 +155,19 @@ These checkpoints support reproduction and analysis of the controlled MERCon 202
 
 ## License
 
-License pending confirmation by the authors and institution. Keep the Hub repository private until this section and the model-card metadata are updated with the approved license.
+The checkpoint artifacts in this repository are released under the [Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International license](https://creativecommons.org/licenses/by-nc-sa/4.0/) (`CC BY-NC-SA 4.0`). This license requires attribution, prohibits commercial use, and requires adaptations to be shared under the same or a compatible license.
+
+This checkpoint license does not relicense source code, datasets, papers, third-party software, or upstream pretrained models. Those materials remain governed by their respective licenses. See [`CHECKPOINT_LICENSE.md`](CHECKPOINT_LICENSE.md) for the attribution notice, modification statement, scope, and upstream lineage.
+
+## Upstream Attribution
+
+| Backbone lineage | Upstream implementation or weights | Upstream terms |
+|---|---|---|
+| ConvNeXt | [facebookresearch/ConvNeXt](https://github.com/facebookresearch/ConvNeXt), accessed through `timm` | Upstream repository and weight terms |
+| Swin Transformer | [microsoft/Swin-Transformer](https://github.com/microsoft/Swin-Transformer), accessed through `timm` | Upstream repository and weight terms |
+| VMamba | [MzeroMiko/VMamba](https://github.com/MzeroMiko/VMamba) | MIT |
+| Spatial-Mamba | [EdwardChasel/Spatial-Mamba](https://github.com/EdwardChasel/Spatial-Mamba) | Apache-2.0 |
+| MambaVision | [NVlabs/MambaVision](https://github.com/NVlabs/MambaVision) and [NVIDIA checkpoints](https://huggingface.co/collections/nvidia/mambavision-668fc23fcb526e3c9a2c63bb) | Code: NVIDIA Source Code License-NC; pretrained weights: CC BY-NC-SA 4.0 |
+| PyTorch image models | [huggingface/pytorch-image-models](https://github.com/huggingface/pytorch-image-models) | Apache-2.0 |
+
+The released models modify their initialization checkpoints through supervised fine-tuning for single-horizon solar irradiance regression, replacement of the original classification interface, and integration with the benchmark's temporal LSTM and regression head.
