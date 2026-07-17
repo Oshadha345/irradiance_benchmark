@@ -90,7 +90,10 @@ def clean_state_dict(checkpoint: dict[str, Any]) -> dict[str, torch.Tensor]:
         if not isinstance(value, torch.Tensor):
             continue
         clean_key = key.replace("_orig_mod.", "").replace("module.", "")
-        cleaned[clean_key] = value.detach().cpu().contiguous()
+        # Safetensors rejects shared storage. Some wrappers register the final
+        # visual stage through a second module path, so preserve both strict-load
+        # keys while giving each serialized tensor independent storage.
+        cleaned[clean_key] = value.detach().cpu().contiguous().clone()
     if not cleaned:
         raise ValueError("Checkpoint does not contain a tensor state dictionary")
     return cleaned
