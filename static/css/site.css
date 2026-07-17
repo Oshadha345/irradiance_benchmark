@@ -73,12 +73,16 @@ h3 { letter-spacing: -.03em; }
 .hero-deck { max-width: 820px; margin: 0 auto 30px; color: var(--ink-soft); font-size: clamp(1rem, 1.8vw, 1.3rem); }
 .authors { max-width: 930px; margin: 0 auto 10px; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 18px; font-weight: 700; }
 .authors span:not(:last-child)::after { content: "·"; position: relative; left: 10px; color: var(--sun-deep); }
+.authors a { color: var(--sky); text-decoration: none; text-underline-offset: 3px; }
+.authors a:hover { text-decoration: underline; }
 .affiliation { color: var(--ink-soft); font-size: .9rem; }
 .actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 12px; margin-top: 32px; }
-.button { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-width: 134px; padding: 12px 19px; border: 1px solid var(--ink); border-radius: 999px; background: rgba(255,253,248,.5); font-size: .9rem; font-weight: 800; text-decoration: none; transition: transform 160ms ease, box-shadow 160ms ease; }
+.button { display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-width: 134px; padding: 12px 19px; border: 1px solid var(--ink); border-radius: 999px; background: var(--ink); color: white; font-size: .9rem; font-weight: 800; text-decoration: none; transition: transform 160ms ease, box-shadow 160ms ease; }
+.button svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.button[href*="github.com"] svg { fill: currentColor; stroke: none; }
 .button:hover:not(.disabled) { transform: translateY(-2px); box-shadow: 0 9px 20px rgba(19,36,58,.12); }
 .button.primary { background: var(--ink); color: white; }
-.button.disabled { opacity: .45; cursor: not-allowed; border-style: dashed; }
+.button.disabled { color: var(--ink); background: rgba(255,253,248,.5); opacity: .45; cursor: not-allowed; border-style: dashed; }
 .sun-orbit { position: absolute; z-index: 1; width: 460px; height: 460px; border: 1px solid rgba(19,36,58,.13); border-radius: 50%; right: -170px; top: 90px; animation: spin 22s linear infinite; }
 .sun-orbit span { position: absolute; width: 34px; height: 34px; border-radius: 50%; background: var(--sun); left: 48px; top: 43px; box-shadow: 0 0 50px rgba(245,166,35,.75); }
 @keyframes spin { to { transform: rotate(360deg); } }
