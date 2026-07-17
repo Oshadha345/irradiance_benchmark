@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="A controlled benchmark of CNN, Transformer, and state-space visual backbones for multimodal 10-minute solar irradiance forecasting.">
+  <meta name="theme-color" content="#13243a">
+  <title>Visual Backbone Benchmark | MERCon 2026</title>
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="static/css/site.css">
+  <script defer src="static/js/site.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <nav class="nav shell" aria-label="Primary navigation">
+      <a class="brand" href="#top" aria-label="Back to top"><span class="brand-mark"></span>Solar Backbone Bench</a>
+      <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="nav-links">Menu</button>
+      <div class="nav-links" id="nav-links">
+        <a href="#method">Method</a>
+        <a href="#results">Results</a>
+        <a href="#reproducibility">Reproducibility</a>
+        <a href="#erf">ERF</a>
+        <a href="#citation">Citation</a>
+      </div>
+    </nav>
+  </header>
+
+  <main id="main">
+    <section class="hero" id="top">
+      <div class="sun-orbit" aria-hidden="true"><span></span></div>
+      <div class="shell hero-inner reveal">
+        <p class="conference-tag">Accepted at MERCon 2026</p>
+        <h1>A Controlled Visual-Backbone Benchmark for Multimodal Short-Term Solar Irradiance Forecasting</h1>
+        <p class="hero-deck">One forecasting scaffold. Eighteen visual encoders. A controlled comparison of CNNs, Transformers, and visual state-space models under strict chronological evaluation.</p>
+        <div class="authors" aria-label="Authors">
+          <span>Oshadha Samarakoon</span><span>Dushan Herath</span><span>Ishara Ranmandala</span><span>Dilshara Herath</span><span>Roshan Godaliyadda</span><span>Parakrama Ekanayake</span><span>Vijitha Herath</span>
+        </div>
+        <p class="affiliation">University of Peradeniya · Multidisciplinary AI Research Centre (MARC)</p>
+        <div class="actions">
+          <!-- Replace these placeholders only after the public releases are live. -->
+          <span class="button primary disabled" aria-disabled="true" data-release="arxiv">arXiv soon</span>
+          <span class="button disabled" aria-disabled="true" data-release="pdf">PDF soon</span>
+          <span class="button disabled" aria-disabled="true" data-release="github">Code soon</span>
+          <span class="button disabled" aria-disabled="true" data-release="huggingface">Weights soon</span>
+        </div>
+      </div>
+      <div class="conference-strip">
+        <div class="shell strip-grid">
+          <div><small>Conference</small><strong>12th MERCon</strong></div>
+          <div><small>Dates</small><strong>13–14 August 2026</strong></div>
+          <div><small>Venue</small><strong>University of Moratuwa</strong></div>
+          <a href="https://mercon.uom.lk/">Official conference site ↗</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="section shell narrow reveal" id="abstract">
+      <p class="eyebrow">Abstract</p>
+      <h2>What changes when only the visual encoder changes?</h2>
+      <p class="lead">We isolate the visual backbone inside a fixed multimodal pipeline for 10-minute-ahead irradiance forecasting. ConvNeXt, Swin, VMamba, Spatial Mamba, and MambaVision models share identical preprocessing, temporal context, fusion, training, and evaluation. The comparison spans Folsom and a deliberately strict, low-sample NREL test split.</p>
+      <p>The results resist a simple architecture-family ranking. VMamba Small leads Folsom with 65.39 W/m² RMSE, narrowly ahead of Swin Base at 65.50 W/m². On NREL, smart persistence remains strongest at 17.48 W/m², exposing the limits of cross-regime conclusions from small chronological test sets.</p>
+    </section>
+
+    <section class="section contract-section" id="method">
+      <div class="shell">
+        <div class="section-heading reveal">
+          <div><p class="eyebrow">Benchmark design</p><h2>Change one thing. Hold the rest fixed.</h2></div>
+          <p>The visual family and scale are the only experimental variables. Every encoder is evaluated inside the same forecasting contract.</p>
+        </div>
+        <div class="variable-card reveal">
+          <span>Only varied factor</span>
+          <strong>Visual backbone family + scale</strong>
+          <p>ConvNeXt T/S/B/L · Swin T/S/B · VMamba T/S/B · Spatial Mamba T/S/B · MambaVision T/T2/S/B/L</p>
+        </div>
+        <div class="fixed-list reveal">
+          <article><span>01</span><div><strong>Input processing</strong><p>224 × 224 resize, circular sky-dome mask, ImageNet normalization.</p></div></article>
+          <article><span>02</span><div><strong>Target</strong><p>10-minute-ahead clear-sky index, inverse-transformed to physical GHI units.</p></div></article>
+          <article><span>03</span><div><strong>Sample construction</strong><p>Matched image, 40-step weather history, future target, daylight and low-sun filtering.</p></div></article>
+          <article><span>04</span><div><strong>Temporal pathway</strong><p>Seven weather-history channels, single-layer LSTM, 128-D descriptor.</p></div></article>
+          <article><span>05</span><div><strong>Visual interface</strong><p>Four stages, fixed-form projectors, 256 channels per stage, 1024-D descriptor.</p></div></article>
+          <article><span>06</span><div><strong>Fusion and head</strong><p>Concatenation, layer normalization, 256-unit GELU, dropout 0.3, linear output.</p></div></article>
+          <article><span>07</span><div><strong>Optimization</strong><p>Huber loss, AdamW, batch size 32, 8 epochs, seed 42, cosine schedule, no early stopping.</p></div></article>
+          <article><span>08</span><div><strong>Evaluation</strong><p>Chronological split, smart-persistence skill, RMSE, MAE, MBE, R², parameters, FLOPs, FPS, and ERF.</p></div></article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section shell" id="architecture">
+      <div class="section-heading reveal">
+        <div><p class="eyebrow">Shared scaffold</p><h2>Visual evidence meets weather history.</h2></div>
+        <p>Each of the four visual stages is projected to 256 dimensions and pooled. The resulting 1024-D descriptor is fused with a 128-D LSTM state.</p>
+      </div>
+      <figure class="architecture-figure reveal"><img src="assets/figures/architecture.png" alt="Architecture of the shared multimodal irradiance forecasting scaffold." loading="lazy"><figcaption>Fixed multimodal architecture used across all visual backbones.</figcaption></figure>
+    </section>
+
+    <section class="section results-section" id="results">
+      <div class="shell">
+        <div class="section-heading reveal">
+          <div><p class="eyebrow">Headline results</p><h2>Scale is not a guarantee.</h2></div>
+          <p>Lower RMSE is better. Forecast skill is measured relative to smart persistence.</p>
+        </div>
+        <div class="score-grid reveal">
+          <article class="score-card accent"><p>Best visual · Folsom</p><strong>65.39</strong><span>RMSE W/m²</span><footer>VMamba Small · FS 19.64%</footer></article>
+          <article class="score-card"><p>Runner-up · Folsom</p><strong>65.50</strong><span>RMSE W/m²</span><footer>Swin Base · FS 19.50%</footer></article>
+          <article class="score-card warning"><p>Best overall · NREL</p><strong>17.48</strong><span>RMSE W/m²</span><footer>Smart persistence baseline</footer></article>
+        </div>
+
+        <div class="pareto-panel reveal">
+          <div class="panel-copy"><p class="eyebrow">Folsom trade-off</p><h3>Accuracy × throughput</h3><p>Exact coordinates from the camera-ready LaTeX figure. Move over a point for its model, FPS, and RMSE.</p></div>
+          <div class="pareto-chart-wrap">
+            <svg id="pareto-chart" viewBox="0 0 820 430" role="img" aria-labelledby="pareto-title pareto-desc">
+              <title id="pareto-title">Folsom accuracy and throughput Pareto plot</title>
+              <desc id="pareto-desc">Scatter plot comparing model throughput in frames per second against RMSE in watts per square metre. Higher throughput and lower RMSE are preferred.</desc>
+            </svg>
+            <div class="chart-tooltip" id="chart-tooltip" role="status"></div>
+          </div>
+          <div class="chart-legend" id="chart-legend" aria-label="Model family legend"></div>
+        </div>
+
+        <div class="results-panel reveal">
+          <div class="table-toolbar">
+            <div><h3>Controlled benchmark</h3><p>Camera-ready test-set results</p></div>
+            <div class="segmented" role="group" aria-label="Choose result dataset">
+              <button class="active" type="button" data-dataset="folsom">Folsom</button>
+              <button type="button" data-dataset="nrel">NREL</button>
+            </div>
+          </div>
+          <div class="table-scroll">
+            <table class="results-table">
+              <thead><tr><th>Backbone</th><th>Scale</th><th>Params</th><th>GFLOPs</th><th>FPS</th><th>RMSE</th><th>FS (%)</th></tr></thead>
+              <tbody>
+                <tr class="baseline-row"><td>Smart persistence</td><td>Baseline</td><td>—</td><td>—</td><td>—</td><td data-folsom="81.37" data-nrel="17.48">81.37</td><td data-folsom="0.00" data-nrel="0.00">0.00</td></tr>
+                <tr class="baseline-row"><td>Temporal-only</td><td>Baseline</td><td>0.4M</td><td>0.0</td><td>13708.6</td><td data-folsom="69.51" data-nrel="21.33">69.51</td><td data-folsom="14.57" data-nrel="−22.00">14.57</td></tr>
+                <tr data-rank-nrel="2"><td>ConvNeXt</td><td>T</td><td>28.6M</td><td>18.5</td><td>561.5</td><td data-folsom="66.25" data-nrel="27.09">66.25</td><td data-folsom="18.58" data-nrel="−54.96">18.58</td></tr>
+                <tr><td>ConvNeXt</td><td>S</td><td>50.2M</td><td>35.4</td><td>338.7</td><td data-folsom="66.49" data-nrel="29.14">66.49</td><td data-folsom="18.28" data-nrel="−66.69">18.28</td></tr>
+                <tr><td>ConvNeXt</td><td>B</td><td>88.4M</td><td>62.3</td><td>220.9</td><td data-folsom="66.85" data-nrel="36.43">66.85</td><td data-folsom="17.84" data-nrel="−108.39">17.84</td></tr>
+                <tr><td>ConvNeXt</td><td>L</td><td>197.3M</td><td>138.8</td><td>125.3</td><td data-folsom="67.03" data-nrel="35.77">67.03</td><td data-folsom="17.62" data-nrel="−104.58">17.62</td></tr>
+                <tr data-rank-nrel="1"><td>Swin</td><td>T</td><td>28.3M</td><td>18.6</td><td>471.5</td><td data-folsom="66.45" data-nrel="23.76">66.45</td><td data-folsom="18.33" data-nrel="−35.94">18.33</td></tr>
+                <tr><td>Swin</td><td>S</td><td>49.6M</td><td>35.7</td><td>258.7</td><td data-folsom="66.52" data-nrel="35.56">66.52</td><td data-folsom="18.25" data-nrel="−103.41">18.25</td></tr>
+                <tr data-rank-folsom="2"><td>Swin</td><td>B</td><td>87.6M</td><td>62.7</td><td>195.5</td><td data-folsom="65.50" data-nrel="31.54">65.50</td><td data-folsom="19.50" data-nrel="−80.41">19.50</td></tr>
+                <tr><td>VMamba</td><td>T</td><td>30.2M</td><td>20.0</td><td>222.9</td><td data-folsom="66.91" data-nrel="33.01">66.91</td><td data-folsom="17.76" data-nrel="−88.82">17.76</td></tr>
+                <tr data-rank-folsom="1"><td>VMamba</td><td>S</td><td>50.1M</td><td>34.8</td><td>168.5</td><td data-folsom="65.39" data-nrel="33.99">65.39</td><td data-folsom="19.64" data-nrel="−94.40">19.64</td></tr>
+                <tr><td>VMamba</td><td>B</td><td>88.4M</td><td>61.3</td><td>135.9</td><td data-folsom="66.21" data-nrel="34.02">66.21</td><td data-folsom="18.63" data-nrel="−94.63">18.63</td></tr>
+                <tr><td>Spatial Mamba</td><td>T</td><td>26.9M</td><td>17.7</td><td>187.5</td><td data-folsom="68.07" data-nrel="39.64">68.07</td><td data-folsom="16.34" data-nrel="−126.73">16.34</td></tr>
+                <tr data-rank-folsom="3"><td>Spatial Mamba</td><td>S</td><td>43.2M</td><td>28.0</td><td>89.3</td><td data-folsom="65.99" data-nrel="35.71">65.99</td><td data-folsom="18.89" data-nrel="−104.25">18.89</td></tr>
+                <tr><td>Spatial Mamba</td><td>B</td><td>95.7M</td><td>62.2</td><td>39.6</td><td data-folsom="66.39" data-nrel="38.07">66.39</td><td data-folsom="18.41" data-nrel="−117.75">18.41</td></tr>
+                <tr><td>MambaVision</td><td>T</td><td>32.6M</td><td>18.1</td><td>420.3</td><td data-folsom="67.26" data-nrel="33.26">67.26</td><td data-folsom="17.33" data-nrel="−90.27">17.33</td></tr>
+                <tr><td>MambaVision</td><td>T2</td><td>35.9M</td><td>20.7</td><td>236.3</td><td data-folsom="66.04" data-nrel="35.86">66.04</td><td data-folsom="18.83" data-nrel="−105.12">18.83</td></tr>
+                <tr><td>MambaVision</td><td>S</td><td>51.1M</td><td>30.3</td><td>395.8</td><td data-folsom="67.91" data-nrel="34.32">67.91</td><td data-folsom="16.54" data-nrel="−96.30">16.54</td></tr>
+                <tr><td>MambaVision</td><td>B</td><td>98.8M</td><td>60.3</td><td>256.5</td><td data-folsom="66.48" data-nrel="32.21">66.48</td><td data-folsom="18.30" data-nrel="−84.26">18.30</td></tr>
+                <tr data-rank-nrel="3"><td>MambaVision</td><td>L</td><td>229.4M</td><td>140.1</td><td>127.8</td><td data-folsom="66.56" data-nrel="28.91">66.56</td><td data-folsom="18.19" data-nrel="−65.35">18.19</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="table-note">Efficiency measured with batch size 4 on an NVIDIA Quadro GV100. Smart persistence RMSE: Folsom 81.37 W/m²; NREL 17.48 W/m².</p>
+        </div>
+
+        <div class="secondary-panel reveal">
+          <div><p class="eyebrow">Secondary metrics</p><h3>Representative operating points</h3></div>
+          <div class="table-scroll">
+            <table class="secondary-table">
+              <thead><tr><th>Site</th><th>Model</th><th>RMSE</th><th>MAE</th><th>MBE</th><th>R²</th></tr></thead>
+              <tbody>
+                <tr><td>Folsom</td><td>VMamba S</td><td>65.39</td><td>31.61</td><td>−3.38</td><td>0.9456</td></tr>
+                <tr><td>Folsom</td><td>Swin B</td><td>65.50</td><td>30.36</td><td>−2.10</td><td>0.9454</td></tr>
+                <tr><td>Folsom</td><td>ConvNeXt T</td><td>66.25</td><td>31.46</td><td>2.74</td><td>0.9441</td></tr>
+                <tr><td>NREL</td><td>Temporal-only</td><td>21.33</td><td>12.76</td><td>−3.72</td><td>0.2501</td></tr>
+                <tr><td>NREL</td><td>Swin T</td><td>23.76</td><td>16.40</td><td>−4.89</td><td>0.0690</td></tr>
+                <tr><td>NREL</td><td>MambaVision L</td><td>28.91</td><td>22.30</td><td>4.11</td><td>−0.3775</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section shell" id="reproducibility">
+      <div class="repro-wrap reveal">
+        <p class="eyebrow">Reproducibility</p>
+        <h2>Implementation details</h2>
+        <p class="lead">All reported encoders use one fixed PyTorch training and evaluation protocol. Splits are chronological; no test sample crosses a temporal boundary.</p>
+        <div class="repro-table-wrap">
+          <table class="repro-table">
+            <tbody>
+              <tr><th>Optimizer</th><td>AdamW</td><th>Batch size</th><td>32</td></tr>
+              <tr><th>Learning rate</th><td>5 × 10⁻⁵</td><th>Backbone LR</th><td>0.1 × task LR</td></tr>
+              <tr><th>Weight decay</th><td>0.05</td><th>Schedule</th><td>Cosine, minimum 10⁻⁶</td></tr>
+              <tr><th>Training</th><td>8 epochs, seed 42</td><th>Early stopping</th><td>Disabled</td></tr>
+              <tr><th>Objective</th><td>Huber loss, δ = 1.0</td><th>Target</th><td>10-minute clear-sky index</td></tr>
+              <tr><th>Image input</th><td>224 × 224 masked RGB</td><th>Weather input</th><td>40 timesteps × 7 features</td></tr>
+              <tr><th>Efficiency hardware</th><td>NVIDIA Quadro GV100, 32 GB</td><th>Efficiency batch</th><td>4</td></tr>
+              <tr><th>Timing protocol</th><td>10 warmup + 50 timed</td><th>Metrics</th><td>RMSE, nRMSE, MAE, MBE, R², FS, FPS</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="split-cards">
+          <article><div><span>Folsom</span><strong>2016 test year</strong></div><dl><dt>Train</dt><dd>385,115</dd><dt>Validation</dt><dd>47,598</dd><dt>Test</dt><dd>224,022</dd></dl></article>
+          <article><div><span>NREL</span><strong>2020 strict test year</strong></div><dl><dt>Train</dt><dd>580</dd><dt>Validation</dt><dd>64</dd><dt>Test</dt><dd>313</dd></dl></article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section erf-section" id="erf">
+      <div class="shell">
+        <div class="section-heading reveal">
+          <div><p class="eyebrow">Effective receptive field</p><h2>Where does each encoder look?</h2></div>
+          <p>Input-gradient ERF maps reveal distinct spatial support despite the shared forecast head and training protocol.</p>
+        </div>
+        <div class="erf-grid reveal">
+          <figure><img src="assets/erf/convnext_tiny.png" alt="Effective receptive field visualization for ConvNeXt Tiny." loading="lazy"><figcaption>ConvNeXt Tiny</figcaption></figure>
+          <figure><img src="assets/erf/swin_base.png" alt="Effective receptive field visualization for Swin Base." loading="lazy"><figcaption>Swin Base</figcaption></figure>
+          <figure><img src="assets/erf/vmamba_small.png" alt="Effective receptive field visualization for VMamba Small." loading="lazy"><figcaption>VMamba Small</figcaption></figure>
+          <figure><img src="assets/erf/mambavision_t2.png" alt="Effective receptive field visualization for MambaVision T2." loading="lazy"><figcaption>MambaVision T2</figcaption></figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="section shell narrow" id="citation">
+      <div class="section-heading reveal"><div><p class="eyebrow">Citation</p><h2>Cite this work</h2></div></div>
+      <div class="citation-box reveal">
+        <button class="copy-button" type="button" data-copy-target="bibtex">Copy BibTeX</button>
+        <pre id="bibtex"><code>@inproceedings{samarakoon2026controlled,
+  title     = {A Controlled Visual-Backbone Benchmark for Multimodal
+               Short-Term Solar Irradiance Forecasting},
+  author    = {Samarakoon, Oshadha and Herath, Dushan and Ranmandala, Ishara
+               and Herath, Dilshara and Godaliyadda, Roshan
+               and Ekanayake, Parakrama and Herath, Vijitha},
+  booktitle = {Proceedings of the 12th International Multidisciplinary
+               Engineering Research Conference (MERCon)},
+  year      = {2026}
+}</code></pre>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="shell"><p>A controlled benchmark for evidence-first solar forecasting.</p><div><span>arXiv pending</span><span>Code pending</span><span>Weights pending</span><a href="https://mercon.uom.lk/">MERCon 2026</a></div></div>
+  </footer>
+</body>
+</html>

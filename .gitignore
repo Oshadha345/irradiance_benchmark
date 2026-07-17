@@ -1,0 +1,8 @@
+# Local development artifacts only. Publication assets are intentionally tracked.
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+node_modules/
+*.log
+*.tmp
