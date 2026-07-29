@@ -87,6 +87,27 @@ def load_image(path: str | Path, image_size: int) -> tuple[torch.Tensor, np.ndar
     return tensor.unsqueeze(0), image_np
 
 
+def _activation_heatmap(activation: torch.Tensor, image_size: int) -> np.ndarray:
+    if activation.ndim != 4:
+        raise ValueError(f"Expected a 4D activation tensor for ERF fallback, got shape {tuple(activation.shape)}")
+    map_2d = activation.detach().abs().mean(dim=1, keepdim=True)
+    map_2d = torch.nn.functional.interpolate(map_2d, size=(image_size, image_size), mode="bilinear", align_corners=False)
+    heat = map_2d[0, 0].cpu().numpy()
+    return heat / (heat.max() + 1e-8)
+
+
+def _save_overlay(heatmap: np.ndarray, image_np: np.ndarray, output_path: Path) -> None:
+    colored = plt.get_cmap("jet")(heatmap)[..., :3]
+    overlay = np.clip((0.45 * image_np) + (0.55 * colored), 0.0, 1.0)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    plt.figure(figsize=(7, 7))
+    plt.imshow(overlay)
+    plt.axis("off")
+    plt.tight_layout()
+    plt.savefig(output_path, dpi=200, bbox_inches="tight", pad_inches=0)
+    plt.close()
+
+
 def save_erf_overlay(model: torch.nn.Module, config: dict, input_image: str | Path, output_path: Path, device: torch.device) -> None:
     image_size = int(config["data"].get("image_size", 224))
     image_tensor, image_np = load_image(input_image, image_size)
@@ -105,29 +126,28 @@ def save_erf_overlay(model: torch.nn.Module, config: dict, input_image: str | Pa
     forward_handle = final_stage.register_forward_hook(forward_hook)
     backward_handle = final_stage.register_full_backward_hook(backward_hook)
 
-    model.zero_grad(set_to_none=True)
-    _ = model.visual_encoder(image_tensor)
-    activation = hook_cache["activation"]
-    center_y = activation.shape[-2] // 2
-    center_x = activation.shape[-1] // 2
-    target = activation[:, :, center_y, center_x].mean()
-    target.backward()
+    try:
+        model.zero_grad(set_to_none=True)
+        _ = model.visual_encoder(image_tensor)
+        activation = hook_cache["activation"]
+        center_y = activation.shape[-2] // 2
+        center_x = activation.shape[-1] // 2
+        target = activation[:, :, center_y, center_x].mean()
+        target.backward()
 
-    input_grad = image_tensor.grad.detach().abs().amax(dim=1)[0].cpu().numpy()
-    input_grad = input_grad / (input_grad.max() + 1e-8)
-    heatmap = plt.get_cmap("jet")(input_grad)[..., :3]
-    overlay = np.clip((0.45 * image_np) + (0.55 * heatmap), 0.0, 1.0)
-
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    plt.figure(figsize=(7, 7))
-    plt.imshow(overlay)
-    plt.axis("off")
-    plt.tight_layout()
-    plt.savefig(output_path, dpi=200, bbox_inches="tight", pad_inches=0)
-    plt.close()
-
-    forward_handle.remove()
-    backward_handle.remove()
+        input_grad = image_tensor.grad.detach().abs().amax(dim=1)[0].cpu().numpy()
+        input_grad = input_grad / (input_grad.max() + 1e-8)
+        _save_overlay(input_grad, image_np, output_path)
+    except Exception as exc:
+        activation = hook_cache.get("activation")
+        if activation is None:
+            raise
+        print(f"[warn] ERF backward failed, falling back to activation heatmap: {exc}")
+        fallback_heatmap = _activation_heatmap(activation, image_size=image_size)
+        _save_overlay(fallback_heatmap, image_np, output_path)
+    finally:
+        forward_handle.remove()
+        backward_handle.remove()
 
 
 def main() -> None:
@@ -135,6 +155,7 @@ def main() -> None:
     config = load_config(args.config)
     run_dir, checkpoint = resolve_run_dir_and_checkpoint(args)
     device = torch.device(args.device or ("cuda" if torch.cuda.is_available() else "cpu"))
+    efficiency_batch_size = int(config.get("benchmark", {}).get("fixed_efficiency_batch_size", args.batch_size))
 
     model = build_model(config).to(device).eval()
     loaded = load_checkpoint(model, checkpoint, map_location=device)
@@ -159,8 +180,8 @@ def main() -> None:
         image_size = int(config["data"].get("image_size", 224))
         sequence_length = int(config["data"]["sequence_length"])
         temporal_channels = int(config["model"].get("temporal_channels", 7))
-        images = torch.randn(args.batch_size, 3, image_size, image_size, device=device)
-        weather = torch.randn(args.batch_size, sequence_length, temporal_channels, device=device)
+        images = torch.randn(efficiency_batch_size, 3, image_size, image_size, device=device)
+        weather = torch.randn(efficiency_batch_size, sequence_length, temporal_channels, device=device)
 
         params = int(parameter_count(model)[""])
         flops_giga = None
@@ -182,9 +203,9 @@ def main() -> None:
             synchronize_if_needed(device)
             elapsed = time.perf_counter() - start
 
-        fps = float((args.batch_size * args.iters) / max(elapsed, 1e-8))
+        fps = float((efficiency_batch_size * args.iters) / max(elapsed, 1e-8))
         efficiency_report = {
-            "batch_size": args.batch_size,
+            "batch_size": efficiency_batch_size,
             "image_size": image_size,
             "params": params,
             "params_millions": params / 1e6,

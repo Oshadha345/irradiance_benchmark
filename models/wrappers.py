@@ -96,6 +96,23 @@ class BaseEncoderWrapper(nn.Module):
         return self.projector.layers[-1]
 
 
+class ZeroEncoderWrapper(BaseEncoderWrapper):
+    """A no-vision ablation that preserves the fused feature dimensionality."""
+
+    def __init__(self, output_dim: int = 1024) -> None:
+        super().__init__(output_dim=output_dim)
+        self.projector = nn.Identity()
+
+    @property
+    def final_stage_module(self) -> nn.Module:
+        return self.projector
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        if x.ndim != 4:
+            raise ValueError(f"Expected an image tensor with shape (B, C, H, W), got {tuple(x.shape)}.")
+        return x.new_zeros((x.shape[0], self.output_dim))
+
+
 class TimmEncoderWrapper(BaseEncoderWrapper):
     """Unified `timm` wrapper for Swin and ConvNeXt backbones."""
 
@@ -204,14 +221,6 @@ class MambaEncoderWrapper(BaseEncoderWrapper):
         "large": "mamba_vision_L",
         "large2": "mamba_vision_L2",
     }
-    MAMBAVISION_BASE_DIMS = {
-        "tiny": 80,
-        "tiny2": 80,
-        "small": 96,
-        "base": 128,
-        "large": 196,
-        "large2": 196,
-    }
 
     SPATIAL_PRESETS: Dict[str, Dict[str, Any]] = {
         "tiny": {"depths": [2, 4, 8, 4], "dims": 64, "d_state": 1, "dt_init": "random", "mlp_ratio": 4.0, "drop_path_rate": 0.2},
@@ -241,6 +250,7 @@ class MambaEncoderWrapper(BaseEncoderWrapper):
         self._ensure_backbone_root_on_path()
         self.backbone = self._build_backbone(pretrained=pretrained)
         sample_channels = self._infer_stage_channels()
+        self.feature_channels = list(sample_channels)
         self.projector = FeatureProjector(sample_channels, output_dim=self.output_dim)
 
     def _ensure_backbone_root_on_path(self) -> None:
@@ -317,8 +327,39 @@ class MambaEncoderWrapper(BaseEncoderWrapper):
                 return [int(channel) for channel in list(dims)]
 
         if self.family == "mambavision":
-            base_dim = int(self.MAMBAVISION_BASE_DIMS[self.scale])
-            return [int(base_dim * (2**idx)) for idx in range(4)]
+            levels = getattr(self.backbone, "levels", None)
+            if levels is None:
+                raise RuntimeError("MambaVision backbone does not expose stage levels for channel inference.")
+
+            channels: List[int] = []
+            for level in levels:
+                downsample = getattr(level, "downsample", None)
+                if downsample is not None:
+                    reduction = getattr(downsample, "reduction", None)
+                    if isinstance(reduction, nn.Sequential) and len(reduction) > 0 and isinstance(reduction[0], nn.Conv2d):
+                        channels.append(int(reduction[0].out_channels))
+                        continue
+
+                blocks = getattr(level, "blocks", None)
+                if blocks:
+                    first_block = blocks[0]
+                    norm1 = getattr(first_block, "norm1", None)
+                    num_features = getattr(norm1, "num_features", None)
+                    if num_features is not None:
+                        channels.append(int(num_features))
+                        continue
+                    normalized_shape = getattr(norm1, "normalized_shape", None)
+                    if normalized_shape is not None:
+                        if isinstance(normalized_shape, Iterable) and not isinstance(normalized_shape, (str, bytes)):
+                            normalized_shape = list(normalized_shape)[0]
+                        channels.append(int(normalized_shape))
+                        continue
+
+                raise RuntimeError("Unable to infer MambaVision stage output channels from the backbone definition.")
+
+            if len(channels) != 4:
+                raise RuntimeError(f"Expected four MambaVision stages, found {len(channels)}")
+            return channels
 
         raise RuntimeError(f"Unable to infer stage channels for backbone family '{self.family}'.")
 
@@ -347,6 +388,9 @@ def build_visual_encoder(config: Dict[str, Any]) -> BaseEncoderWrapper:
     image_size = int(config["data"].get("image_size", 224))
     output_dim = int(config["model"].get("visual_feature_dim", 1024))
     model_kwargs = dict(visual_cfg.get("model_kwargs", {}))
+
+    if family == "zero":
+        return ZeroEncoderWrapper(output_dim=output_dim)
 
     if family == "timm":
         return TimmEncoderWrapper(

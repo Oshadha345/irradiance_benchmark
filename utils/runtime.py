@@ -45,6 +45,12 @@ def save_json(payload: Dict[str, Any], path: str | Path) -> None:
         json.dump(payload, handle, indent=2, sort_keys=False)
 
 
+def load_json(path: str | Path) -> Dict[str, Any]:
+    source = Path(path)
+    with source.open("r", encoding="utf-8") as handle:
+        return json.load(handle)
+
+
 def seed_everything(seed: int) -> None:
     random.seed(seed)
     np.random.seed(seed)
@@ -73,7 +79,16 @@ def create_run_dir(
     config: Dict[str, Any],
     output_root: str | Path | None = None,
     comment: str | None = None,
+    run_dir: str | Path | None = None,
+    allow_existing: bool = False,
 ) -> Path:
+    if run_dir is not None:
+        destination = Path(run_dir).resolve()
+        if destination.exists() and not allow_existing:
+            raise FileExistsError(f"Run directory already exists: {destination}")
+        destination.mkdir(parents=True, exist_ok=allow_existing)
+        return destination
+
     dataset = str(config["data"]["dataset_type"]).lower()
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     root = Path(output_root or PROJECT_ROOT / "results")
@@ -82,9 +97,9 @@ def create_run_dir(
     if comment_slug:
         parts.append(comment_slug)
     parts.append(timestamp)
-    run_dir = root / dataset / "_".join(parts)
-    run_dir.mkdir(parents=True, exist_ok=False)
-    return run_dir
+    destination = root / dataset / "_".join(parts)
+    destination.mkdir(parents=True, exist_ok=False)
+    return destination
 
 
 def clean_state_dict(state_dict: Dict[str, torch.Tensor]) -> Dict[str, torch.Tensor]:

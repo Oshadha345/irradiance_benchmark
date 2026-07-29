@@ -9,14 +9,22 @@ Ordered execution sheet for the double-blind MERCon 2026 baseline benchmark.
   - temporal encoder -> `LSTM(40 x 7 -> 128)`
   - fusion -> concatenation + 2-layer MLP
   - target -> single `10`-minute clear-sky index
-- `train.py` enforces the baseline contract at runtime:
+- Strict protocol `strict_v1` is enforced before training:
+  - `image_size = 224`
   - `sequence_length = 40`
   - `horizons = [10]`
-  - batch size is auto-tuned on the active GPU from safe probe candidates, then printed at startup
-- Training commands should use `bash scripts/train_exclusive.sh ...` so GPU `1` is serialized and idle before each run.
-- `train.py` probes the active GPU, chooses the fastest safe batch size, and prints the resulting batch count.
-- `scripts/postprocess.py` has a separate `--batch-size` flag used only for the efficiency/FPS benchmark.
-  Its default is `4`, so it is omitted from the roadmap commands below unless you want to override it.
+  - `train/val/test stride = 1`
+  - train batch size `= 32`
+  - efficiency batch size `= 4`
+  - epochs `= 8`
+  - early stopping disabled
+  - seed `= 42`
+- The only varying component across experiments is the visual encoder backbone.
+- Training commands should use `bash scripts/train_exclusive.sh ...` or the strict orchestrator so GPU `1` is serialized and idle before each run.
+  `scripts/train_exclusive.sh` injects `--strict-protocol strict_v1` by default.
+- Strict runs use deterministic run directories:
+  `results/<dataset>/<model_slug>_<comment>_strict_v1/`
+- `scripts/postprocess.py` uses the protocol-fixed efficiency batch size from the saved config, so `--batch-size` should normally be omitted.
 - Chronological dataset splits:
   - `Folsom`: `2014-2015` train/val, `2016` test
   - `NREL`: `2018-2019` train/val, `2020` test
@@ -37,17 +45,21 @@ export NREL_ERF_IMAGE="/storage2/CV_Irradiance/datasets/4_NREL/2019_09_07/images
 
 ## Full Orchestration
 
-For unattended execution of the whole roadmap on GPU `1`:
+For unattended execution of the whole strict benchmark on GPU `1`:
 
 ```bash
 PYTHON_BIN="${PYTHON_BIN}" \
 python scripts/orchestrate_roadmap.py \
   --roadmap docs/EXPERIMENT_PLAN.md \
-  --gpu-index 1 \
-  --budget-hours 72
+  --gpu-index 1
 ```
 
-The orchestrator computes a max epoch-time budget from the remaining wall-clock budget and remaining experiments, searches batch-size and chronological-window candidates, trains one run at a time, postprocesses it, writes plots, and resumes from `results/orchestrator/roadmap_state.json`.
+The orchestrator materializes strict configs, trains one run at a time, writes deterministic run directories, resumes from `last.ckpt` after interruptions, retries unfinished postprocess work when `best.ckpt` already exists, and updates `results/orchestrator/roadmap_state.json`.
+
+Manual fallback:
+- set `RUN_DIR` directly to the deterministic strict directory for that experiment
+- example:
+  `RUN_DIR=results/folsom/convnext_tiny_tiny_folsom_convnext_tiny_baseline_strict_v1`
 
 ## Stage 0: Setup
 

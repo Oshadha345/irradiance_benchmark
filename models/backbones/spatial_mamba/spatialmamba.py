@@ -26,7 +26,7 @@ DropPath.__repr__ = lambda self: f"timm.DropPath({self.drop_prob})"
 try:
     from .utils import selective_scan_state_flop_jit, selective_scan_fn, Stem, DownSampling
 except:
-    from utils import selective_scan_state_flop_jit, selective_scan_fn, Stem, DownSampling
+    from Mercon_Mamba.irradiance_benchmark.models.backbones.spatial_mamba.utils import selective_scan_state_flop_jit, selective_scan_fn, Stem, DownSampling
 
 try:
     from Dwconv.dwconv_layer import DepthwiseFunction

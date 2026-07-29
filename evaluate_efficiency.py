@@ -37,6 +37,7 @@ def main() -> None:
     args = parse_args()
     config = load_config(args.config)
     device = torch.device(args.device or ("cuda" if torch.cuda.is_available() else "cpu"))
+    benchmark_batch_size = int(config.get("benchmark", {}).get("fixed_efficiency_batch_size", args.batch_size))
     model = build_model(config).to(device).eval()
     if args.checkpoint:
         load_checkpoint(model, args.checkpoint, map_location=device)
@@ -44,8 +45,8 @@ def main() -> None:
     image_size = int(config["data"].get("image_size", 224))
     sequence_length = int(config["data"]["sequence_length"])
     temporal_channels = int(config["model"].get("temporal_channels", 7))
-    images = torch.randn(args.batch_size, 3, image_size, image_size, device=device)
-    weather = torch.randn(args.batch_size, sequence_length, temporal_channels, device=device)
+    images = torch.randn(benchmark_batch_size, 3, image_size, image_size, device=device)
+    weather = torch.randn(benchmark_batch_size, sequence_length, temporal_channels, device=device)
 
     params = int(parameter_count(model)[""])
     flops_giga = None
@@ -67,9 +68,9 @@ def main() -> None:
         synchronize_if_needed(device)
         elapsed = time.perf_counter() - start
 
-    fps = float((args.batch_size * args.iters) / max(elapsed, 1e-8))
+    fps = float((benchmark_batch_size * args.iters) / max(elapsed, 1e-8))
     report = {
-        "batch_size": args.batch_size,
+        "batch_size": benchmark_batch_size,
         "image_size": image_size,
         "params": params,
         "params_millions": params / 1e6,

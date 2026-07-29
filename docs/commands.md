@@ -8,6 +8,5 @@ export NREL_ERF_IMAGE="/storage2/CV_Irradiance/datasets/4_NREL/2019_09_07/images
 
 "${PYTHON_BIN}" scripts/orchestrate_roadmap.py \
   --roadmap docs/EXPERIMENT_PLAN.md \
-  --gpu-index 1 \
-  --budget-hours 72
+  --gpu-index 1
 `

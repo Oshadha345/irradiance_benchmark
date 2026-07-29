@@ -79,6 +79,15 @@ def run_inference(
             targets = select_primary_horizon(targets)
             ghi_cs = select_primary_horizon(ghi_cs)
             predictions, _ = model(images, weather_seq)
+            if not torch.isfinite(predictions).all():
+                bad = int((~torch.isfinite(predictions)).sum().item())
+                raise RuntimeError(f"{desc} produced non-finite predictions (count={bad}).")
+            if not torch.isfinite(targets).all():
+                bad = int((~torch.isfinite(targets)).sum().item())
+                raise RuntimeError(f"{desc} received non-finite targets (count={bad}).")
+            if not torch.isfinite(ghi_cs).all():
+                bad = int((~torch.isfinite(ghi_cs)).sum().item())
+                raise RuntimeError(f"{desc} received non-finite clear-sky values (count={bad}).")
             if criterion is not None:
                 losses.append(float(criterion(predictions, targets).item()))
 
@@ -90,6 +99,12 @@ def run_inference(
             pred_real = denormalize_k_index(pred_np, stats["k_mean"], stats["k_std"])
             target_real = denormalize_k_index(target_np, stats["k_mean"], stats["k_std"])
             persistence_real = denormalize_k_index(persistence_np, stats["k_mean"], stats["k_std"])
+            if not np.isfinite(pred_real).all():
+                raise RuntimeError(f"{desc} produced non-finite denormalized predictions.")
+            if not np.isfinite(target_real).all():
+                raise RuntimeError(f"{desc} produced non-finite denormalized targets.")
+            if not np.isfinite(ghi_np).all():
+                raise RuntimeError(f"{desc} produced non-finite clear-sky values.")
 
             pred_k.append(pred_real)
             target_k.append(target_real)

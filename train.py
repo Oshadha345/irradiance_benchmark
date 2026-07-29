@@ -19,14 +19,17 @@ if str(PROJECT_ROOT) not in sys.path:
 from datasets import get_data_loaders
 from models import build_model
 from utils.pipeline import build_metric_report, run_inference
-from utils.runtime import config_to_jsonable, create_run_dir, load_checkpoint, load_config, save_json, seed_everything
+from utils.benchmark import STRICT_PROTOCOL_NAME, apply_strict_protocol, strict_run_dir
+from utils.runtime import config_to_jsonable, create_run_dir, load_checkpoint, load_config, load_json, save_json, seed_everything
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Train the irradiance benchmark model.")
     parser.add_argument("--config", type=str, required=True, help="Path to a YAML config.")
     parser.add_argument("--comment", type=str, default=None, help="Optional tag appended to the run directory name.")
+    parser.add_argument("--strict-protocol", type=str, default=None, help=f"Apply a strict benchmark protocol before training. Recommended value: {STRICT_PROTOCOL_NAME}.")
     parser.add_argument("--output-root", type=str, default=None, help="Optional override for the results root.")
+    parser.add_argument("--run-dir", type=str, default=None, help="Explicit run directory. Reused for resumable training.")
     parser.add_argument("--resume", type=str, default=None, help="Optional checkpoint to resume from.")
     parser.add_argument("--device", type=str, default=None, help="Device override, e.g. cuda:0 or cpu.")
     parser.add_argument("--no-compile", action="store_true", help="Disable torch.compile even if configured.")
@@ -98,6 +101,41 @@ def snapshot_module_training_states(model: nn.Module) -> dict[int, bool]:
 def restore_module_training_states(model: nn.Module, states: dict[int, bool]) -> None:
     for module in model.modules():
         module.train(states.get(id(module), True))
+
+
+def snapshot_batchnorm_running_stats(model: nn.Module) -> dict[int, dict[str, torch.Tensor]]:
+    snapshots: dict[int, dict[str, torch.Tensor]] = {}
+    for module in model.modules():
+        if not isinstance(module, nn.modules.batchnorm._BatchNorm):
+            continue
+        if not module.track_running_stats:
+            continue
+        buffers: dict[str, torch.Tensor] = {}
+        if module.running_mean is not None:
+            buffers["running_mean"] = module.running_mean.detach().clone()
+        if module.running_var is not None:
+            buffers["running_var"] = module.running_var.detach().clone()
+        if module.num_batches_tracked is not None:
+            buffers["num_batches_tracked"] = module.num_batches_tracked.detach().clone()
+        if buffers:
+            snapshots[id(module)] = buffers
+    return snapshots
+
+
+def restore_batchnorm_running_stats(model: nn.Module, snapshots: dict[int, dict[str, torch.Tensor]]) -> None:
+    if not snapshots:
+        return
+    with torch.no_grad():
+        for module in model.modules():
+            buffers = snapshots.get(id(module))
+            if not buffers:
+                continue
+            if "running_mean" in buffers and module.running_mean is not None:
+                module.running_mean.copy_(buffers["running_mean"])
+            if "running_var" in buffers and module.running_var is not None:
+                module.running_var.copy_(buffers["running_var"])
+            if "num_batches_tracked" in buffers and module.num_batches_tracked is not None:
+                module.num_batches_tracked.copy_(buffers["num_batches_tracked"])
 
 
 def enable_fast_runtime_paths(device: torch.device) -> None:
@@ -335,6 +373,7 @@ def run_training_step(
 ) -> float | None:
     device = canonicalize_device(device)
     batch_size = int(batch[0].shape[0]) if batch and hasattr(batch[0], "shape") else -1
+    batchnorm_state = snapshot_batchnorm_running_stats(model)
     try:
         images, weather_seq, targets = batch[:3]
         targets = select_primary_horizon(targets)
@@ -345,6 +384,7 @@ def run_training_step(
             loss = loss / grad_accum_steps
 
         if not torch.isfinite(loss).all():
+            restore_batchnorm_running_stats(model, batchnorm_state)
             optimizer.zero_grad(set_to_none=True)
             if device.type == "cuda":
                 torch.cuda.empty_cache()
@@ -362,6 +402,7 @@ def run_training_step(
     except RuntimeError as exc:
         if not is_cuda_oom(exc):
             raise
+        restore_batchnorm_running_stats(model, batchnorm_state)
         optimizer.zero_grad(set_to_none=True)
         if device.type == "cuda":
             torch.cuda.empty_cache()
@@ -370,12 +411,54 @@ def run_training_step(
         ) from exc
 
 
+def load_existing_history(run_dir: Path) -> list[dict[str, Any]]:
+    history_path = run_dir / "history.json"
+    if not history_path.is_file():
+        return []
+    payload = load_json(history_path)
+    history = payload.get("history", [])
+    if not isinstance(history, list):
+        return []
+    return history
+
+
+def write_status(
+    run_dir: Path,
+    *,
+    stop_reason: str,
+    history: list[dict[str, Any]],
+    best_rmse: float | None,
+    epochs: int,
+    training_start_time: float,
+    resume_checkpoint: str | None = None,
+    error: str | None = None,
+) -> None:
+    payload: dict[str, Any] = {
+        "stop_reason": stop_reason,
+        "epochs_completed": len(history),
+        "best_val_rmse": None if best_rmse is None or best_rmse == float("inf") else best_rmse,
+        "requested_epochs": epochs,
+        "train_seconds": time.perf_counter() - training_start_time,
+        "resume_checkpoint": resume_checkpoint,
+    }
+    if history:
+        payload["last_epoch"] = history[-1].get("epoch")
+    if error is not None:
+        payload["error"] = error
+    save_json(payload, run_dir / "status.json")
+
+
 def main() -> None:
     args = parse_args()
     config = load_config(args.config)
+    if args.strict_protocol:
+        config = apply_strict_protocol(config, protocol_name=args.strict_protocol)
     seed_everything(int(config["training"].get("seed", 42)))
 
-    requested_batch_size = int(config["data"].get("batch_size", 16))
+    benchmark_cfg = config.get("benchmark", {})
+    strict_protocol = bool(benchmark_cfg.get("strict", False))
+    fixed_strict_batch_size = int(benchmark_cfg.get("fixed_train_batch_size", config["data"].get("batch_size", 16)))
+    requested_batch_size = fixed_strict_batch_size if strict_protocol else int(config["data"].get("batch_size", 16))
     config["model"]["horizons"] = [int(list(config["model"].get("horizons", [10]))[0])]
 
     device_name = args.device or config.get("device") or ("cuda" if torch.cuda.is_available() else "cpu")
@@ -386,15 +469,37 @@ def main() -> None:
     auto_batch_enabled = args.auto_batch_size
     if auto_batch_enabled is None:
         auto_batch_enabled = bool(config["training"].get("auto_batch_size", device.type == "cuda"))
+    if strict_protocol:
+        if args.auto_batch_size:
+            raise ValueError("Strict benchmark runs must disable auto batch-size tuning.")
+        auto_batch_enabled = False
+        config["data"]["batch_size"] = fixed_strict_batch_size
     effective_batch_size = requested_batch_size
     if auto_batch_enabled:
         effective_batch_size = autotune_batch_size(model, device, config, requested_batch_size)
     config["data"]["batch_size"] = effective_batch_size
 
-    run_dir = create_run_dir(config, args.output_root, comment=args.comment)
+    explicit_run_dir = Path(args.run_dir).resolve() if args.run_dir else None
+    if explicit_run_dir is None and strict_protocol:
+        explicit_run_dir = strict_run_dir(
+            config,
+            args.comment or "",
+            output_root=args.output_root,
+            protocol_name=str(benchmark_cfg.get("protocol") or "strict"),
+        ).resolve()
+    run_dir_preexisting = explicit_run_dir is not None and explicit_run_dir.exists()
+    run_dir = create_run_dir(
+        config,
+        args.output_root,
+        comment=args.comment,
+        run_dir=explicit_run_dir,
+        allow_existing=explicit_run_dir is not None,
+    )
+    if run_dir_preexisting and not args.resume and any(run_dir.iterdir()):
+        raise RuntimeError(f"Run directory already contains artifacts. Use --resume or remove it first: {run_dir}")
     jsonable_config = config_to_jsonable(config)
     if args.comment:
-        jsonable_config["_run"] = {"comment": args.comment}
+        jsonable_config["_run"] = {"comment": args.comment, "run_dir": str(run_dir)}
     save_json(jsonable_config, run_dir / "config.json")
     with (run_dir / "config.yaml").open("w", encoding="utf-8") as handle:
         yaml.safe_dump(config, handle, sort_keys=False)
@@ -419,7 +524,8 @@ def main() -> None:
     scaler = torch.amp.GradScaler(device.type, enabled=amp_enabled)
     epochs = int(config["training"].get("epochs", 50))
     grad_accum_steps = int(config["training"].get("gradient_accumulation_steps", 1))
-    patience = int(config["training"].get("early_stop_patience", 15))
+    patience = int(config["training"].get("early_stop_patience", 15) or 0)
+    early_stop_enabled = patience > 0
     min_epochs = int(config["training"].get("min_epochs", 1))
     early_stop_min_delta = float(config["training"].get("early_stop_min_delta", 0.0))
     grad_clip = float(config["training"].get("grad_clip", 5.0))
@@ -428,12 +534,14 @@ def main() -> None:
     max_total_train_seconds = None if max_total_train_seconds is None else float(max_total_train_seconds)
     max_epoch_seconds = None if max_epoch_seconds is None else float(max_epoch_seconds)
     use_aux_decoder = False
-    history = []
+    history = load_existing_history(run_dir) if args.resume else []
     best_rmse = float("inf")
     patience_counter = 0
     start_epoch = 0
     stop_reason = "completed"
-    training_start_time = time.perf_counter()
+    previous_status = load_json(run_dir / "status.json") if (run_dir / "status.json").is_file() else {}
+    previous_train_seconds = float(previous_status.get("train_seconds", 0.0) or 0.0)
+    training_start_time = time.perf_counter() - previous_train_seconds
 
     if args.resume:
         loaded = load_checkpoint(model, args.resume, map_location=device)
@@ -451,136 +559,153 @@ def main() -> None:
                 scaler.load_state_dict(scaler_state)
             start_epoch = int(checkpoint.get("epoch", 0)) + 1
             best_rmse = float(checkpoint.get("best_val_rmse", best_rmse))
+            patience_counter = int(checkpoint.get("patience_counter", patience_counter))
+    if history and len(history) > start_epoch:
+        history = history[:start_epoch]
 
-    for epoch in range(start_epoch, epochs):
-        model.train()
-        optimizer.zero_grad(set_to_none=True)
-        epoch_loss = 0.0
-        epoch_start_time = time.perf_counter()
+    try:
+        for epoch in range(start_epoch, epochs):
+            model.train()
+            optimizer.zero_grad(set_to_none=True)
+            epoch_loss = 0.0
+            epoch_start_time = time.perf_counter()
 
-        progress = tqdm(train_loader, desc=f"Epoch {epoch + 1}/{epochs} [train]")
-        for step, batch in enumerate(progress, start=1):
-            batch = tuple(item.to(device, non_blocking=True) if hasattr(item, "to") else item for item in batch)
-            loss_value = run_training_step(
-                model=model,
-                batch=batch,
-                device=device,
+            progress = tqdm(train_loader, desc=f"Epoch {epoch + 1}/{epochs} [train]")
+            for step, batch in enumerate(progress, start=1):
+                batch = tuple(item.to(device, non_blocking=True) if hasattr(item, "to") else item for item in batch)
+                loss_value = run_training_step(
+                    model=model,
+                    batch=batch,
+                    device=device,
+                    criterion=criterion,
+                    optimizer=optimizer,
+                    scaler=scaler,
+                    amp_enabled=amp_enabled,
+                    grad_accum_steps=grad_accum_steps,
+                    should_step=(step % grad_accum_steps == 0) or (step == len(train_loader)),
+                    grad_clip=grad_clip,
+                    epoch_index=epoch + 1,
+                    step_index=step,
+                )
+
+                if loss_value is None:
+                    print(f"[warn] skipping non-finite loss at epoch={epoch + 1} step={step}")
+                    progress.set_postfix({"loss": "non-finite"})
+                    continue
+
+                epoch_loss += loss_value
+                progress.set_postfix({"loss": f"{loss_value:.4f}"})
+
+            scheduler.step()
+            train_loss = epoch_loss / max(len(train_loader), 1)
+            epoch_seconds = max(time.perf_counter() - epoch_start_time, 1e-8)
+            steps_per_second = float(len(train_loader) / epoch_seconds)
+            samples_per_second = float((len(train_loader.dataset)) / epoch_seconds)
+            val_outputs = run_inference(
+                model,
+                val_loader,
+                device,
+                use_aux_decoder=use_aux_decoder,
                 criterion=criterion,
-                optimizer=optimizer,
-                scaler=scaler,
-                amp_enabled=amp_enabled,
-                grad_accum_steps=grad_accum_steps,
-                should_step=(step % grad_accum_steps == 0) or (step == len(train_loader)),
-                grad_clip=grad_clip,
-                epoch_index=epoch + 1,
-                step_index=step,
+                desc="Validation",
+            )
+            val_report = build_metric_report(val_outputs, horizons=list(config["model"]["horizons"]))
+            val_rmse = float(val_report["ghi"]["overall"]["RMSE"])
+            val_loss = float(val_outputs["loss"] or 0.0)
+            history.append(
+                {
+                    "epoch": epoch + 1,
+                    "train_loss": train_loss,
+                    "val_loss": val_loss,
+                    "val_rmse": val_rmse,
+                    "learning_rate": float(optimizer.param_groups[-1]["lr"]),
+                    "epoch_seconds": epoch_seconds,
+                    "steps_per_second": steps_per_second,
+                    "samples_per_second": samples_per_second,
+                }
+            )
+            save_json({"history": history}, run_dir / "history.json")
+            print(
+                f"[epoch {epoch + 1:03d}] train_loss={train_loss:.4f} "
+                f"val_loss={val_loss:.4f} val_rmse={val_rmse:.4f} "
+                f"epoch_seconds={epoch_seconds:.2f}"
             )
 
-            if loss_value is None:
-                print(f"[warn] skipping non-finite loss at epoch={epoch + 1} step={step}")
-                progress.set_postfix({"loss": "non-finite"})
-                continue
+            improvement = best_rmse - val_rmse
+            if improvement > early_stop_min_delta:
+                best_rmse = val_rmse
+                patience_counter = 0
+            else:
+                patience_counter += 1
 
-            epoch_loss += loss_value
-            progress.set_postfix({"loss": f"{loss_value:.4f}"})
-
-        scheduler.step()
-        train_loss = epoch_loss / max(len(train_loader), 1)
-        epoch_seconds = max(time.perf_counter() - epoch_start_time, 1e-8)
-        steps_per_second = float(len(train_loader) / epoch_seconds)
-        samples_per_second = float((len(train_loader.dataset)) / epoch_seconds)
-        val_outputs = run_inference(
-            model,
-            val_loader,
-            device,
-            use_aux_decoder=use_aux_decoder,
-            criterion=criterion,
-            desc="Validation",
-        )
-        val_report = build_metric_report(val_outputs, horizons=list(config["model"]["horizons"]))
-        val_rmse = float(val_report["ghi"]["overall"]["RMSE"])
-        val_loss = float(val_outputs["loss"] or 0.0)
-        history.append(
-            {
-                "epoch": epoch + 1,
-                "train_loss": train_loss,
-                "val_loss": val_loss,
-                "val_rmse": val_rmse,
-                "learning_rate": float(optimizer.param_groups[-1]["lr"]),
-                "epoch_seconds": epoch_seconds,
-                "steps_per_second": steps_per_second,
-                "samples_per_second": samples_per_second,
+            checkpoint_payload = {
+                "epoch": epoch,
+                "state_dict": model.state_dict(),
+                "optimizer_state_dict": optimizer.state_dict(),
+                "scheduler_state_dict": scheduler.state_dict(),
+                "scaler_state_dict": scaler.state_dict() if scaler.is_enabled() else None,
+                "best_val_rmse": best_rmse,
+                "patience_counter": patience_counter,
+                "config": config,
             }
-        )
-        save_json({"history": history}, run_dir / "history.json")
-        print(
-            f"[epoch {epoch + 1:03d}] train_loss={train_loss:.4f} "
-            f"val_loss={val_loss:.4f} val_rmse={val_rmse:.4f} "
-            f"epoch_seconds={epoch_seconds:.2f}"
-        )
+            torch.save(checkpoint_payload, run_dir / "last.ckpt")
 
-        checkpoint_payload = {
-            "epoch": epoch,
-            "state_dict": model.state_dict(),
-            "optimizer_state_dict": optimizer.state_dict(),
-            "scheduler_state_dict": scheduler.state_dict(),
-            "scaler_state_dict": scaler.state_dict() if scaler.is_enabled() else None,
-            "best_val_rmse": best_rmse,
-            "config": config,
-        }
-        torch.save(checkpoint_payload, run_dir / "last.ckpt")
-
-        improvement = best_rmse - val_rmse
-        if improvement > early_stop_min_delta:
-            best_rmse = val_rmse
-            patience_counter = 0
-            checkpoint_payload["best_val_rmse"] = best_rmse
-            torch.save(checkpoint_payload, run_dir / "best.ckpt")
-            save_json(val_report, run_dir / "best_val_metrics.json")
-        else:
-            patience_counter += 1
-            if (epoch + 1) >= min_epochs and patience_counter >= patience:
+            if improvement > early_stop_min_delta:
+                torch.save(checkpoint_payload, run_dir / "best.ckpt")
+                save_json(val_report, run_dir / "best_val_metrics.json")
+            elif early_stop_enabled and (epoch + 1) >= min_epochs and patience_counter >= patience:
                 stop_reason = f"early_stop_no_improvement_{patience}"
                 print(f"[early-stop] no RMSE improvement > {early_stop_min_delta} for {patience} epochs")
                 break
 
-        elapsed_train_seconds = time.perf_counter() - training_start_time
-        if max_epoch_seconds is not None and (epoch + 1) >= min_epochs and epoch_seconds > max_epoch_seconds:
-            stop_reason = f"epoch_time_exceeded_{max_epoch_seconds:.1f}s"
-            print(f"[budget-stop] epoch time {epoch_seconds:.2f}s exceeded limit {max_epoch_seconds:.2f}s")
-            break
-        if max_total_train_seconds is not None and (epoch + 1) >= min_epochs and elapsed_train_seconds > max_total_train_seconds:
-            stop_reason = f"train_time_exceeded_{max_total_train_seconds:.1f}s"
-            print(f"[budget-stop] train time {elapsed_train_seconds:.2f}s exceeded limit {max_total_train_seconds:.2f}s")
-            break
+            elapsed_train_seconds = time.perf_counter() - training_start_time
+            if max_epoch_seconds is not None and (epoch + 1) >= min_epochs and epoch_seconds > max_epoch_seconds:
+                stop_reason = f"epoch_time_exceeded_{max_epoch_seconds:.1f}s"
+                print(f"[budget-stop] epoch time {epoch_seconds:.2f}s exceeded limit {max_epoch_seconds:.2f}s")
+                break
+            if max_total_train_seconds is not None and (epoch + 1) >= min_epochs and elapsed_train_seconds > max_total_train_seconds:
+                stop_reason = f"train_time_exceeded_{max_total_train_seconds:.1f}s"
+                print(f"[budget-stop] train time {elapsed_train_seconds:.2f}s exceeded limit {max_total_train_seconds:.2f}s")
+                break
 
-    if not (run_dir / "best.ckpt").is_file():
-        stop_reason = "no_best_checkpoint"
-        raise RuntimeError("Training finished without producing a best checkpoint.")
+        if not (run_dir / "best.ckpt").is_file():
+            stop_reason = "no_best_checkpoint"
+            raise RuntimeError("Training finished without producing a best checkpoint.")
 
-    load_checkpoint(model, run_dir / "best.ckpt", map_location=device)
-    test_outputs = run_inference(
-        model,
-        test_loader,
-        device,
-        use_aux_decoder=use_aux_decoder,
-        criterion=criterion,
-        desc="Testing",
-    )
-    test_report = build_metric_report(test_outputs, horizons=list(config["model"]["horizons"]))
-    save_json(test_report, run_dir / "test_metrics.json")
-    save_json(
-        {
-            "stop_reason": stop_reason,
-            "epochs_completed": len(history),
-            "best_val_rmse": best_rmse,
-            "requested_epochs": epochs,
-            "train_seconds": time.perf_counter() - training_start_time,
-        },
-        run_dir / "status.json",
-    )
-    print(f"[done] best checkpoint: {run_dir / 'best.ckpt'}")
-    print(f"[done] test metrics: {run_dir / 'test_metrics.json'}")
+        load_checkpoint(model, run_dir / "best.ckpt", map_location=device)
+        test_outputs = run_inference(
+            model,
+            test_loader,
+            device,
+            use_aux_decoder=use_aux_decoder,
+            criterion=criterion,
+            desc="Testing",
+        )
+        test_report = build_metric_report(test_outputs, horizons=list(config["model"]["horizons"]))
+        save_json(test_report, run_dir / "test_metrics.json")
+        write_status(
+            run_dir,
+            stop_reason=stop_reason,
+            history=history,
+            best_rmse=best_rmse,
+            epochs=epochs,
+            training_start_time=training_start_time,
+            resume_checkpoint=str(run_dir / "last.ckpt") if (run_dir / "last.ckpt").is_file() else args.resume,
+        )
+        print(f"[done] best checkpoint: {run_dir / 'best.ckpt'}")
+        print(f"[done] test metrics: {run_dir / 'test_metrics.json'}")
+    except Exception as exc:
+        write_status(
+            run_dir,
+            stop_reason=stop_reason if stop_reason != "completed" else "error",
+            history=history,
+            best_rmse=best_rmse,
+            epochs=epochs,
+            training_start_time=training_start_time,
+            resume_checkpoint=str(run_dir / "last.ckpt") if (run_dir / "last.ckpt").is_file() else args.resume,
+            error=str(exc),
+        )
+        raise
 
 
 if __name__ == "__main__":

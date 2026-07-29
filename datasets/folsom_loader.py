@@ -70,6 +70,7 @@ class SolarDataset(Dataset):
         self.use_aux = config['model'].get('use_aux_decoder', False)
         self.use_benchmark_split = bool(config['data'].get('enforce_benchmark_split', True))
         self.split_windows = resolve_split_windows(config)
+        self.skip_image_loading = str(config.get('visual', {}).get('family', '')).lower() == 'zero'
 
         self.df = self._load_all_data()
         if self.split_windows is not None:
@@ -174,9 +175,15 @@ class SolarDataset(Dataset):
 
     def __getitem__(self, idx):
         img_p, next_p, dt = self.samples[idx]
-        
-        image = self._process_image(img_p)
-        if self.use_aux: next_image = self._process_image(next_p, is_target=True)
+
+        if self.skip_image_loading:
+            image = torch.zeros(3, self.image_size, self.image_size, dtype=torch.float32)
+            if self.use_aux:
+                next_image = torch.zeros(3, 128, 128, dtype=torch.float32)
+        else:
+            image = self._process_image(img_p)
+            if self.use_aux:
+                next_image = self._process_image(next_p, is_target=True)
 
         seq_ts = [dt - timedelta(seconds=i*self.sampling_rate) for i in range(self.sequence_length)][::-1]
         w_slice = self.df[self.feature_cols].reindex(seq_ts, method='nearest', tolerance=pd.Timedelta('10min')).ffill().bfill().fillna(0.0)

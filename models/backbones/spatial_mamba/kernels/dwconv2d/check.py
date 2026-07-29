@@ -2,7 +2,7 @@ import torch
 import torch.nn as nn
 import torch.backends.cudnn as cudnn
 import time
-from Dwconv.dwconv_layer import *
+from Mercon_Mamba.irradiance_benchmark.models.backbones.spatial_mamba.kernels.dwconv2d.Dwconv.dwconv_layer import *
  
 cudnn.benchmark = True
 
