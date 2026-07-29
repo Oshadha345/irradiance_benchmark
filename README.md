@@ -7,13 +7,14 @@
 *A fixed forecasting scaffold for comparing CNN, Transformer, and visual state-space encoders.*
 
 [![Accepted at MERCon 2026](https://img.shields.io/badge/Accepted-MERCon%202026-c96b20)](https://mercon.uom.lk/)
+[![arXiv](https://img.shields.io/badge/arXiv-2607.23633-b31b1b?logo=arxiv&logoColor=white)](https://arxiv.org/abs/2607.23633)
 [![Project Page](https://img.shields.io/badge/Project-Website-0f7890)](https://oshadha345.github.io/irradiance_benchmark/)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776ab?logo=python&logoColor=white)](https://www.python.org/)
 [![PyTorch 2.x](https://img.shields.io/badge/PyTorch-2.x-ee4c2c?logo=pytorch&logoColor=white)](https://pytorch.org/)
 [![Weights](https://img.shields.io/badge/Weights-Hugging%20Face-f2c94c?logo=huggingface&logoColor=black)](https://huggingface.co/OoshadhaSam/solar-irradiance-visual-backbone-benchmark)
 [![Checkpoint License](https://img.shields.io/badge/Weights-CC_BY--NC--SA_4.0-2f855a)](https://creativecommons.org/licenses/by-nc-sa/4.0/)
 
-**[Project page](https://oshadha345.github.io/irradiance_benchmark/)** · **arXiv coming soon** · **[Model checkpoints](https://huggingface.co/OoshadhaSam/solar-irradiance-visual-backbone-benchmark)**
+**[Project page](https://oshadha345.github.io/irradiance_benchmark/)** · **[arXiv](https://arxiv.org/abs/2607.23633)** · **[PDF](https://arxiv.org/pdf/2607.23633)** · **[Model checkpoints](https://huggingface.co/OoshadhaSam/solar-irradiance-visual-backbone-benchmark)**
 
 Oshadha Samarakoon · Dushan Herath · Ishara Ranmandala · Dilshara Herath<br>
 Roshan Godaliyadda · Parakrama Ekanayake · Vijitha Herath
@@ -236,18 +237,17 @@ The files downloaded by `setup.sh` are upstream ImageNet initialization weights 
 
 ## Citation
 
-Proceedings metadata, DOI, and arXiv identifiers will be added when available.
+The accepted MERCon 2026 manuscript is available on [arXiv](https://arxiv.org/abs/2607.23633).
 
 ```bibtex
-@inproceedings{samarakoon2026controlled,
-  title     = {A Controlled Visual-Backbone Benchmark for Multimodal
-               Short-Term Solar Irradiance Forecasting},
-  author    = {Samarakoon, Oshadha and Herath, Dushan and Ranmandala, Ishara
-               and Herath, Dilshara and Godaliyadda, Roshan
-               and Ekanayake, Parakrama and Herath, Vijitha},
-  booktitle = {Proceedings of the 12th International Multidisciplinary
-               Engineering Research Conference (MERCon)},
-  year      = {2026}
+@misc{samarakoon2026controlledvisualbackbonebenchmarkmultimodal,
+  title         = {A Controlled Visual-Backbone Benchmark for Multimodal Short-Term Solar Irradiance Forecasting},
+  author        = {Oshadha Samarakoon and Dushan Herath and Ishara Ranmandala and Dilshara Herath and Roshan Godaliyadda and Parakrama Ekanayake and Vijitha Herath},
+  year          = {2026},
+  eprint        = {2607.23633},
+  archivePrefix = {arXiv},
+  primaryClass  = {eess.IV},
+  url           = {https://arxiv.org/abs/2607.23633}
 }
 ```
 
