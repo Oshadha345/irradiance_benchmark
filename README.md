@@ -12,4 +12,4 @@ Open <http://localhost:8000>. The site has no build step or JavaScript dependenc
 
 ## Publication
 
-This branch is published from the root of `gh-pages`. The GitHub code and Hugging Face checkpoint links are live; replace the two remaining disabled placeholders in `index.html` with the final arXiv abstract and PDF URLs when available.
+This branch is published from the root of `gh-pages`. The arXiv abstract, PDF, GitHub code, and Hugging Face checkpoint links are live.
