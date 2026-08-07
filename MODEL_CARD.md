@@ -1,6 +1,7 @@
 ---
 license: cc-by-nc-sa-4.0
 library_name: pytorch
+pipeline_tag: time-series-forecasting
 tags:
   - solar-irradiance-forecasting
   - multimodal
